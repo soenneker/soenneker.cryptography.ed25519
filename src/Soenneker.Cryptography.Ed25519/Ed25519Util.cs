@@ -2,6 +2,8 @@
 using Ed25519Algorithm = Org.BouncyCastle.Math.EC.Rfc8032.Ed25519.Algorithm;
 using Soenneker.Extensions.String;
 using System;
+using System.Buffers;
+using System.Text;
 using System.Diagnostics.Contracts;
 using System.Security.Cryptography;
 
@@ -38,8 +40,7 @@ public static class Ed25519Util
         if (message.IsNullOrWhiteSpace())
             return false;
 
-        // unavoidable allocation unless caller provides byte[]
-        return Verify(publicKeyBase64, signatureBase64, message.ToBytes());
+        return VerifyCore(publicKeyBase64, signatureBase64, default, message);
     }
 
     /// <summary>
@@ -58,6 +59,11 @@ public static class Ed25519Util
         if (messageBytes is null || messageBytes.Length == 0)
             return false;
 
+        return VerifyCore(publicKeyBase64, signatureBase64, messageBytes, null);
+    }
+
+    private static bool VerifyCore(string publicKeyBase64, string signatureBase64, ReadOnlySpan<byte> messageBytes, string? text)
+    {
         if (publicKeyBase64.IsNullOrWhiteSpace() || signatureBase64.IsNullOrWhiteSpace())
             return false;
 
@@ -73,7 +79,23 @@ public static class Ed25519Util
                 return false;
 
             var keyParam = new Ed25519PublicKeyParameters(pubKey);
-            return keyParam.Verify(Ed25519Algorithm.Ed25519, null, messageBytes, sig);
+            if (text is null)
+                return keyParam.Verify(Ed25519Algorithm.Ed25519, null, messageBytes, sig);
+
+            int capacity = text.Length <= 341 ? text.Length * 3 : Encoding.UTF8.GetByteCount(text);
+            byte[]? rented = null;
+            Span<byte> utf8 = capacity <= 1024 ? stackalloc byte[capacity] : (rented = ArrayPool<byte>.Shared.Rent(capacity)).AsSpan(0, capacity);
+            try
+            {
+                int written = Encoding.UTF8.GetBytes(text, utf8);
+                return keyParam.Verify(Ed25519Algorithm.Ed25519, null, utf8[..written], sig);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(utf8);
+                if (rented is not null)
+                    ArrayPool<byte>.Shared.Return(rented);
+            }
         }
         finally
         {

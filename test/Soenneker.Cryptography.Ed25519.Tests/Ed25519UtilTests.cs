@@ -23,5 +23,7 @@ public sealed class Ed25519UtilTests : HostedUnitTest
         bool valid = Ed25519Util.Verify(Convert.ToBase64String(publicKey), Convert.ToBase64String(signature), [0x72]);
 
         await Assert.That(valid).IsTrue();
+        await Assert.That(Ed25519Util.Verify(Convert.ToBase64String(publicKey), Convert.ToBase64String(signature), "r")).IsTrue();
+        await Assert.That(Ed25519Util.Verify(Convert.ToBase64String(publicKey), Convert.ToBase64String(signature), new string('界', 2048))).IsFalse();
     }
 }
